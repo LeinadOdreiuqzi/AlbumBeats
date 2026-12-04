@@ -214,18 +214,25 @@ const bestBeats = [
   },
 ]
 
+function coverImage(beat, featured = false) {
+  const base = beat.image.slice(0, beat.image.lastIndexOf("."))
+  const size = featured ? 300 : 200
+  return `<img src="${base}-300.webp" srcset="${base}-300.webp 300w, ${base}-600.webp 600w"
+    sizes="${size}px" width="${size}" height="${size}" loading="lazy"
+    alt="${beat.title} - ${beat.artist}">`
+}
+
 function createBestBeat(bestbeat) {
   return `
   <div class="best-beat-container">
     <div class="beat-image">
-      <img src="${bestbeat.image}" alt="${bestbeat.title} - Portada del álbum">
+      ${coverImage(bestbeat, true)}
     </div>
     <div class="beat-info">
       <h3 class="beat-name">${bestbeat.title}</h3>
       <p class="beat-description">${bestbeat.description}</p>
       <div class="custom-audio-player">
-        <audio preload="metadata">
-          <source src="${bestbeat.audio}" type="audio/mp3">
+        <audio preload="none" src="${bestbeat.audio}">
           Tu navegador no soporta audio.
         </audio>
         <div class="player-controls">
@@ -245,7 +252,7 @@ function createBestBeat(bestbeat) {
             <span class="volume-icon">🔊</span>
             <span class="mute-icon">🔇</span>
           </button>
-          <input type="range" class="volume-slider" min="0" max="1" step="0.01" value="1">
+          <input type="range" class="volume-slider" aria-label="Volumen" min="0" max="1" step="0.01" value="1">
         </div>
       </div>
     </div>
@@ -255,19 +262,18 @@ function createBestBeat(bestbeat) {
 function createAlbumHTML(album) {
   return `
     <article class="album" id="${album.id}">
-      <img src="${album.image}" alt="${album.title} - ${album.artist}">
+      ${coverImage(album)}
       <div class="card-header">
         <h3>${album.title}</h3>
         <p>${album.artist}</p>
         <p>${album.year}</p>
-        <button class="toggle-btn">Ver más</button>
+        <button class="toggle-btn" aria-expanded="false">Ver más</button>
       </div>
-      <div class="card-content">
+      <div class="card-content" inert>
         <div class="card-content-inner">
           <p>${album.description}</p>
           <div class="custom-audio-player">
-            <audio preload="metadata">
-              <source src="${album.audio}" type="audio/mp3">
+            <audio preload="none" src="${album.audio}">
               Tu navegador no soporta audio.
             </audio>
             <div class="player-controls">
@@ -287,7 +293,7 @@ function createAlbumHTML(album) {
                 <span class="volume-icon">🔊</span>
                 <span class="mute-icon">🔇</span>
               </button>
-              <input type="range" class="volume-slider" min="0" max="1" step="0.01" value="1">
+              <input type="range" class="volume-slider" aria-label="Volumen" min="0" max="1" step="0.01" value="1">
             </div>
           </div>
         </div>
@@ -354,14 +360,22 @@ function updateLoadMoreButton(container) {
     loadMoreButton.addEventListener('click', () => {
       currentPage++;
       renderAlbums();
-      // Desplazarse suavemente al final de la lista
-      setTimeout(() => {
-        loadMoreButton.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }, 100);
+      container.children[(currentPage - 1) * ALBUMS_PER_PAGE]?.querySelector(".toggle-btn")?.focus();
     });
 
     container.insertAdjacentElement('afterend', loadMoreButton);
   }
+}
+
+function setCardExpanded(content, expanded) {
+  const button = content.closest(".album").querySelector(".toggle-btn")
+  const audio = content.querySelector("audio")
+  content.classList.toggle("expanded", expanded)
+  content.inert = !expanded
+  button.setAttribute("aria-expanded", String(expanded))
+  button.textContent = expanded ? "Ver menos" : "Ver más"
+  if (expanded && audio.preload === "none") audio.preload = "metadata"
+  if (!expanded) audio.pause()
 }
 
 function setupToggleButtons() {
@@ -376,15 +390,12 @@ function setupToggleButtons() {
       if (isExpanding) {
         document.querySelectorAll(".card-content.expanded").forEach((expandedContent) => {
           if (expandedContent !== cardContent) {
-            expandedContent.classList.remove("expanded")
-            const btn = expandedContent.closest(".album").querySelector(".toggle-btn")
-            if (btn) btn.textContent = "Ver más"
+            setCardExpanded(expandedContent, false)
           }
         })
       }
 
-      cardContent.classList.toggle("expanded")
-      button.textContent = cardContent.classList.contains("expanded") ? "Ver menos" : "Ver más"
+      setCardExpanded(cardContent, isExpanding)
     })
 
     button.dataset.listenerAdded = "true"
@@ -394,9 +405,7 @@ function setupToggleButtons() {
     document.addEventListener("click", (e) => {
       if (!e.target.closest(".album")) {
         document.querySelectorAll(".card-content.expanded").forEach((content) => {
-          content.classList.remove("expanded")
-          const btn = content.closest(".album").querySelector(".toggle-btn")
-          if (btn) btn.textContent = "Ver más"
+          setCardExpanded(content, false)
         })
       }
     })
@@ -414,7 +423,7 @@ function initBestBeatsSlider() {
   if (!track || !dotsContainer || !prevBtn || !nextBtn) return
 
   let currentIndex = 0
-  let isTransitioning = false
+  const slider = track.closest(".best-beat")
 
   // Crear slides dinámicamente
   function createSlides() {
@@ -442,37 +451,22 @@ function initBestBeatsSlider() {
 
   // Actualizar slider con animación suave
   function updateSlider() {
-    if (isTransitioning) return
-
-    isTransitioning = true
-
-    // Mover el track - cada slide es 33.333% del ancho total
-    track.style.transform = `translateX(-${currentIndex * 33.333}%)`
+    track.style.transform = `translateX(-${currentIndex * 100}%)`
+    Array.from(track.children).forEach((slide, index) => {
+      slide.inert = index !== currentIndex
+      if (slide.inert) slide.querySelector("audio").pause()
+    })
 
     // Actualizar dots
     document.querySelectorAll(".slider-dot").forEach((dot, index) => {
       dot.classList.toggle("active", index === currentIndex)
     })
 
-    // Inicializar los reproductores de audio para los slides visibles
-    const visibleSlides = track.querySelectorAll(".best-beat-slide");
-    visibleSlides.forEach(slide => {
-      const audioPlayer = slide.querySelector(".custom-audio-player");
-      if (audioPlayer && !audioPlayer.dataset.initialized) {
-        initAudioPlayer(audioPlayer);
-        audioPlayer.dataset.initialized = "true";
-      }
-    });
 
-    // Resetear flag después de la transición
-    setTimeout(() => {
-      isTransitioning = false
-    }, 600) // Duración de la transición CSS
   }
 
   // Navegación cíclica mejorada
   function goToSlide(index) {
-    if (isTransitioning) return
 
     // Navegación cíclica
     if (index < 0) {
@@ -496,7 +490,8 @@ function initBestBeatsSlider() {
   })
 
   // Navegación con teclado
-  document.addEventListener("keydown", (e) => {
+  slider.addEventListener("keydown", (e) => {
+    if (e.target.closest(".custom-audio-player")) return
     if (e.key === "ArrowLeft") {
       goToSlide(currentIndex - 1)
     } else if (e.key === "ArrowRight") {
@@ -504,32 +499,17 @@ function initBestBeatsSlider() {
     }
   })
 
-  // Auto-play
-  /*
-  let autoPlayInterval = setInterval(() => {
-    goToSlide(currentIndex + 1)
-  }, 5000)
-
-  // Pausar auto-play al interactuar
-  [prevBtn, nextBtn, ...document.querySelectorAll('.slider-dot')].forEach(element => {
-    element.addEventListener('click', () => {
-      clearInterval(autoPlayInterval)
-      autoPlayInterval = setInterval(() => {
-        goToSlide(currentIndex + 1)
-      }, 5000)
-    })
-  })
-  */
-
   // Soporte para gestos táctiles (swipe)
   let startX = 0
   let endX = 0
 
   track.addEventListener("touchstart", (e) => {
+    if (e.target.closest(".custom-audio-player")) return
     startX = e.touches[0].clientX
   })
 
   track.addEventListener("touchend", (e) => {
+    if (e.target.closest(".custom-audio-player")) return
     endX = e.changedTouches[0].clientX
     handleSwipe()
   })
@@ -551,6 +531,19 @@ function initBestBeatsSlider() {
 
   // Inicializar
   createSlides()
+  const heroButton = document.querySelector(".hero-play")
+  const featuredSlide = track.children[0]
+  const featuredAudio = featuredSlide.querySelector("audio")
+  const syncHeroButton = () => {
+    heroButton.textContent = featuredAudio.paused ? "Escuchar Laniakea" : "Pausar Laniakea"
+  }
+  featuredAudio.addEventListener("play", syncHeroButton)
+  featuredAudio.addEventListener("pause", syncHeroButton)
+  featuredAudio.addEventListener("ended", syncHeroButton)
+  heroButton.addEventListener("click", () => {
+    goToSlide(0)
+    featuredSlide.querySelector(".play-btn").click()
+  })
 }
 
 // Inicializar cuando el DOM esté completamente cargado

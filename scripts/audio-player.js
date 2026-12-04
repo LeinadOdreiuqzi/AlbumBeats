@@ -1,3 +1,5 @@
+let activeAudio = null
+
 // Función para formatear el tiempo en formato MM:SS
 function formatTime(seconds) {
     const minutes = Math.floor(seconds / 60)
@@ -71,15 +73,33 @@ function formatTime(seconds) {
     }
   
     // Reproducir/Pausar
-    function togglePlay() {
-      if (audio.paused) {
-        audio.play()
-      } else {
-        audio.pause()
-      }
+    const errorMessage = document.createElement("p")
+    errorMessage.className = "player-error"
+    errorMessage.setAttribute("role", "status")
+    player.append(errorMessage)
+
+    function showError() {
+      errorMessage.textContent = "No se pudo reproducir este beat."
       updatePlayPauseIcon()
     }
-  
+
+    async function startPlayback() {
+      if (activeAudio && activeAudio !== audio) activeAudio.pause()
+      activeAudio = audio
+      errorMessage.textContent = ""
+      try {
+        if (audio.error) audio.load()
+        await audio.play()
+      } catch (error) {
+        if (error.name !== "AbortError") showError()
+      }
+    }
+
+    function togglePlay() {
+      if (audio.paused) startPlayback()
+      else audio.pause()
+    }
+
     // Actualizar barra de progreso
     function updateProgress() {
       const { currentTime, duration } = audio
@@ -94,8 +114,8 @@ function formatTime(seconds) {
   
     // Establecer progreso al hacer clic en la barra
     function setProgress(e) {
-      const width = this.clientWidth
-      const clickX = e.offsetX
+      const { left, width } = this.getBoundingClientRect()
+      const clickX = Math.max(0, Math.min(width, e.clientX - left))
       const duration = audio.duration
       if (duration && !isNaN(duration)) {
         audio.currentTime = (clickX / width) * duration
@@ -134,6 +154,9 @@ function formatTime(seconds) {
     function initEventListeners() {
       // Reproducir/Pausar
       playBtn.addEventListener("click", togglePlay)
+      audio.addEventListener("play", updatePlayPauseIcon)
+      audio.addEventListener("pause", updatePlayPauseIcon)
+      audio.addEventListener("error", showError)
   
       // Barra de progreso
       audio.addEventListener("timeupdate", updateProgress)
@@ -162,10 +185,7 @@ function formatTime(seconds) {
   
     // Devolver métodos públicos si es necesario
     return {
-      play: () => {
-        audio.play()
-        updatePlayPauseIcon()
-      },
+      play: startPlayback,
       pause: () => {
         audio.pause()
         updatePlayPauseIcon()
